@@ -1,4 +1,4 @@
-# Logs and databases
+# Logs
 logs
 *.log
 npm-debug.log*
