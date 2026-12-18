@@ -1,4 +1,5 @@
 // Content script to scrape LinkedIn posts for NeuGPT
+import { extractEmailAddresses } from './emailUtils';
 
 let isScraping = false;
 let scrollInterval = null;
@@ -6,6 +7,19 @@ let domObserver = null;
 let scrollSpeed = 5;
 let collectedPosts = [];
 let collectedPostIds = new Set();
+
+function sendExtensionMessage(message) {
+    try {
+        const runtime = globalThis.chrome?.runtime;
+        if (!runtime?.id) return;
+        Promise.resolve(runtime.sendMessage(message)).catch(() => {
+            // The extension may have been reloaded while this content script
+            // was still attached to the LinkedIn tab. Ignore that stale context.
+        });
+    } catch {
+        // Chrome throws synchronously when an extension context is invalidated.
+    }
+}
 
 // ─── URN extraction ──────────────────────────────────────────────────────────
 
@@ -165,9 +179,8 @@ function extractPostData(postElement, urn) {
         }
 
         // 3. Email — scan full text (incl. hidden content)
-        const emailRegex = /([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})/gi;
-        const emails = postText.match(emailRegex);
-        const postEmail = emails ? [...new Set(emails)].join(', ') : 'N/A';
+        const emails = extractEmailAddresses(postText);
+        const postEmail = emails.length ? emails.join(', ') : 'N/A';
 
         // Only keep posts that have a valid email
         if (postEmail === 'N/A') return null;
@@ -244,10 +257,10 @@ function tryAddPost(postElement) {
         Role: '',
     });
 
-    chrome.runtime.sendMessage({
+    sendExtensionMessage({
         action: 'updateCount',
         count: collectedPosts.length,
-    }).catch(() => {});
+    });
 }
 
 const POST_SELECTORS = [
