@@ -1,16 +1,25 @@
-# React + Vite
+# Aqzo LinkedIn companion extension
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The extension is intentionally a small companion to `https://aqzo.in`, not a second copy of the Aqzo workspace.
 
-Currently, two official plugins are available:
+## Workflow
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Open a LinkedIn feed or search page and start a crawl.
+2. Stop the crawl and preview the collected hiring posts.
+3. Generate outreach drafts using the profile and settings stored in Aqzo.
+4. Open the full Aqzo LinkedIn workspace to review, edit, and send drafts.
 
-## React Compiler
+Profile, recruiter contacts, subscriptions, history, and detailed draft management stay on Aqzo.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Development
 
-## Expanding the Oxlint configuration
+Set `VITE_API_URL` to the deployed Aqzo API in `.env`, then run:
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```bash
+npm run dev
+npm run build
+```
+
+Load the generated `dist` folder through `chrome://extensions` with Developer mode enabled.
+
+The extension uses Chrome's OAuth flow with a silent first attempt. When the same Google account session used by Aqzo is available, no second account login is needed; an interactive account prompt is used only when Google requires it.
