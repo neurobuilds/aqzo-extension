@@ -48,11 +48,25 @@ export const useAuthStore = create(
       login: async ({ silentFirst = true } = {}) => {
         set({ isLoading: true, error: null });
         try {
-          const response = await authAPI.googleLogin({ silentFirst });
-          const token = response.data?.access_token;
+          let response = await authAPI.googleLogin({ silentFirst });
+          let token = response.data?.access_token;
           if (!token) throw new Error('Aqzo did not return a valid session.');
           get().setToken(token);
           await get().fetchUser();
+
+          // A silent Google session can authenticate the account without
+          // returning the Gmail send grant. Re-run the same flow with consent
+          // once so sending does not fail later from a missing scope.
+          if (silentFirst) {
+            const gmailStatus = await authAPI.getGmailStatus();
+            if (gmailStatus.data?.can_send !== true) {
+              response = await authAPI.googleLogin({ silentFirst: false });
+              token = response.data?.access_token;
+              if (!token) throw new Error('Aqzo did not return a valid Gmail-enabled session.');
+              get().setToken(token);
+              await get().fetchUser();
+            }
+          }
         } catch (error) {
           set({ error: error.response?.data?.detail || error.message, isLoading: false });
         }

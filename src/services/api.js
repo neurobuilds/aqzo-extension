@@ -92,7 +92,7 @@ export const authAPI = {
           const runtimeError = chrome.runtime.lastError;
           if (runtimeError || !redirectUrl) {
             if (allowInteractiveRetry) {
-              launch('select_account', false).then(resolve).catch(reject);
+              launch('consent', false).then(resolve).catch(reject);
             } else {
               reject(new Error(runtimeError?.message || 'Aqzo sign-in was cancelled.'));
             }
@@ -109,7 +109,7 @@ export const authAPI = {
           }
           if (oauthError || !code) {
             if (allowInteractiveRetry) {
-              launch('select_account', false).then(resolve).catch(reject);
+              launch('consent', false).then(resolve).catch(reject);
             } else {
               reject(new Error('Aqzo sign-in was not completed.'));
             }
@@ -123,7 +123,7 @@ export const authAPI = {
 
     // Google reuses the account/session already used on aqzo.in when possible.
     // A direct interactive mode is also available when no browser session exists.
-    return launch(silentFirst ? 'none' : 'select_account', silentFirst);
+    return launch(silentFirst ? 'none' : 'consent', silentFirst);
   },
 
   /**

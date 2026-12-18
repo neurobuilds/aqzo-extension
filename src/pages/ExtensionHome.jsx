@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { linkedinAPI } from '../services/api';
 import { useAuthStore, useThemeStore } from '../stores/useStore';
+import { extractEmailAddresses } from '../emailUtils';
 
 const AQZO_URL = 'https://www.aqzo.in';
 
@@ -55,15 +56,19 @@ const extractRole = (post, searchedRole = '') => {
 
 const getRecruiterEmail = (post) => {
   const structuredEmail = post?.Email || post?.email;
-  if (structuredEmail && String(structuredEmail).includes('@')) return String(structuredEmail).trim();
+  const structuredEmails = extractEmailAddresses(structuredEmail);
+  if (structuredEmails.length) return structuredEmails.join(', ');
   const text = String(post?.['Post Text'] || post?.post_text || post?.text || '');
-  return text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] || 'Recruiter email not found';
+  return extractEmailAddresses(text).join(', ') || 'Recruiter email not found';
 };
 
 const toCsvText = (posts) => {
   const headers = ['Author', 'Post Text', 'Post Link', 'Email', 'Date', 'Company', 'Role'];
   const rows = posts.map((post) => headers.map((header) => {
-    const value = String(post?.[header] || '').replace(/"/g, '""');
+    const rawValue = header === 'Email'
+      ? extractEmailAddresses(post?.[header] || post?.email).join(', ')
+      : post?.[header];
+    const value = String(rawValue || '').replace(/"/g, '""');
     return `"${value}"`;
   }).join(','));
   return [headers.join(','), ...rows].join('\n');
@@ -113,7 +118,7 @@ function ActionButton({ children, icon: Icon, variant = 'primary', disabled, onC
   };
   return (
     <button type="button" disabled={disabled} onClick={onClick} className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]}`}>
-      {Icon && <Icon className="h-4 w-4" />}
+      {Icon && <Icon className={`h-4 w-4 ${Icon === Loader2 ? 'animate-spin' : ''}`} />}
       {children}
     </button>
   );
@@ -176,7 +181,11 @@ export default function ExtensionHome() {
     try {
       await sendToActiveLinkedInTab({ action: 'stopScraping' });
       const result = await sendToActiveLinkedInTab({ action: 'getScrapedData' });
-      const nextPosts = (result?.data || []).map((post) => ({ ...post, Role: role.trim() }));
+      const nextPosts = (result?.data || []).map((post) => ({
+        ...post,
+        Email: extractEmailAddresses(post?.Email || post?.email).join(', '),
+        Role: role.trim(),
+      })).filter((post) => post.Email);
       setPosts(nextPosts);
       setLiveCount(nextPosts.length);
       setIsCrawling(false);
