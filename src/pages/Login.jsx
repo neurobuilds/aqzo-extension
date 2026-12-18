@@ -1,16 +1,6 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Check, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useAuthStore, useThemeStore } from '../stores/useStore';
-import {
-  ArrowRight,
-  Brain,
-  Check,
-  Linkedin,
-  Mail,
-  Moon,
-  Send,
-  Sun,
-} from 'lucide-react';
 
 function GoogleMark() {
   return (
@@ -24,94 +14,52 @@ function GoogleMark() {
 }
 
 export default function Login() {
-  const { login, isAuthenticated, isLoading } = useAuthStore();
+  const { login, loginWithGoogle, isLoading, error, clearError } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
-  const navigate = useNavigate();
 
-  useEffect(() => {
-    if (isAuthenticated) navigate('/');
-  }, [isAuthenticated, navigate]);
+  useEffect(() => () => clearError(), [clearError]);
 
   return (
-    <main className="min-h-screen bg-[#f4f6f9] px-5 py-6 text-[#172338] dark:bg-[#0c1522] dark:text-slate-100">
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] w-full max-w-md flex-col">
-        <header className="flex items-center justify-between">
+    <main className="flex min-h-screen items-center justify-center bg-[#f4f6f9] px-5 py-6 text-[#172338] dark:bg-[#0c1522] dark:text-slate-100">
+      <section className="w-full max-w-sm rounded-3xl border border-[#dfe6ef] bg-white p-6 shadow-[0_24px_80px_-44px_rgba(24,59,103,.55)] dark:border-[#2a394b] dark:bg-[#121e2c]">
+        <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#183b67] text-white">
-              <Brain className="h-5 w-5" />
-            </span>
-            <span>
-              <span className="block text-lg font-bold leading-5 tracking-tight">NeuGPT</span>
-              <span className="mt-1 block text-[9px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
-                by Neuralways
-              </span>
-            </span>
+            <img src="/favicon.svg" alt="Aqzo" className="h-10 w-10 object-contain" />
+            <div>
+              <p className="text-lg font-bold tracking-tight">Aqzo</p>
+              <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-slate-500 dark:text-slate-400">LinkedIn companion</p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => toggleTheme()}
-            aria-pressed={theme === 'dark'}
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#d8dee7] bg-white text-[#52647a] transition hover:bg-[#f7f8fa] dark:border-[#34465c] dark:bg-[#1a293c] dark:text-slate-200 dark:hover:bg-[#22344a]"
-          >
+          <button type="button" onClick={toggleTheme} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" aria-label="Toggle theme">
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
-        </header>
+        </div>
 
-        <section className="my-auto py-10">
-          <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-[#356797] dark:text-[#9dc2e8]">
-            Thoughtful outreach. Better opportunities.
-          </p>
-          <h1 className="mt-4 text-[36px] font-semibold leading-[1.08] tracking-[-0.05em] sm:text-[42px]">
-            Make your next career move a conversation.
-          </h1>
-          <p className="mt-4 text-sm leading-6 text-[#59677a] dark:text-slate-300">
-            Turn LinkedIn hiring posts into thoughtful emails to recruiters. Collect posts, prepare a draft, and review it before sending.
-          </p>
+        <div className="mt-10">
+          <p className="text-[11px] font-bold uppercase tracking-[.16em] text-[#52769a] dark:text-[#9dc2e8]">One account, one workspace</p>
+          <h1 className="mt-3 text-3xl font-semibold leading-tight tracking-[-.04em]">Continue with your Aqzo account.</h1>
+          <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">If you already use Aqzo in your browser, Google will reuse that signed-in account here whenever possible.</p>
+        </div>
 
-          <div className="mt-7 grid grid-cols-3 divide-x divide-[#e1e7ef] rounded-xl border border-[#e1e7ef] bg-white py-4 dark:divide-[#2a394b] dark:border-[#2a394b] dark:bg-[#121e2c]">
-            <div className="flex flex-col items-center gap-2 px-2 text-center">
-              <Linkedin className="h-4 w-4 text-[#52769a] dark:text-[#9dc2e8]" />
-              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">Find posts</span>
-            </div>
-            <div className="flex flex-col items-center gap-2 px-2 text-center">
-              <Mail className="h-4 w-4 text-[#52769a] dark:text-[#9dc2e8]" />
-              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">Draft emails</span>
-            </div>
-            <div className="flex flex-col items-center gap-2 px-2 text-center">
-              <Send className="h-4 w-4 text-[#52769a] dark:text-[#9dc2e8]" />
-              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">Review &amp; send</span>
-            </div>
-          </div>
+        <button type="button" onClick={() => login()} disabled={isLoading} className="mt-7 inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-xl bg-[#183b67] px-4 text-sm font-semibold text-white transition hover:bg-[#102e54] disabled:cursor-not-allowed disabled:opacity-60">
+          <img src="/favicon.svg" alt="" className="h-6 w-6 object-contain" />
+          {isLoading ? 'Connecting to Aqzo…' : 'Continue with Aqzo'}
+          {!isLoading && <ArrowRight className="h-4 w-4 text-white/70" />}
+        </button>
 
-          <div className="mt-5 rounded-xl border border-[#dce2e9] bg-white p-5 dark:border-[#2a394b] dark:bg-[#121e2c]">
-            <button
-              type="button"
-              onClick={login}
-              disabled={isLoading}
-              className="inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-lg bg-[#183b67] px-5 text-sm font-semibold text-white transition hover:bg-[#102e54] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <GoogleMark />
-              {isLoading ? 'Connecting to Google...' : 'Continue with Google'}
-              {!isLoading && <ArrowRight className="h-4 w-4 text-white/75" />}
-            </button>
-            <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-[#778397] dark:text-slate-400">
-              <Check className="h-3.5 w-3.5 shrink-0 text-[#41816f]" />
-              Secure sign-in · You review every email before sending
-            </p>
-          </div>
-        </section>
+        <button type="button" onClick={loginWithGoogle} disabled={isLoading} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#d9e2eb] bg-white px-4 text-sm font-semibold text-[#183b67] transition hover:bg-[#f5f8fb] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#34465c] dark:bg-[#172639] dark:text-[#c2dcf2] dark:hover:bg-[#20334a]">
+          <GoogleMark />
+          Sign in with Google separately
+        </button>
 
-        <footer className="border-t border-[#e1e7ef] pt-4 text-center text-xs text-slate-500 dark:border-[#2a394b] dark:text-slate-400">
-          Need help?{' '}
-          <a
-            href="mailto:neuralways@zohomail.in"
-            className="font-semibold text-[#356797] hover:underline dark:text-[#9dc2e8]"
-          >
-            Contact the Neuralways team
-          </a>
-        </footer>
-      </div>
+        {error && <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs leading-5 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">{error}</p>}
+
+        <div className="mt-6 space-y-3 border-t border-slate-100 pt-5 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          <p className="flex items-center gap-2"><Check className="h-4 w-4 text-[#3d776b]" /> Crawl and preview LinkedIn hiring posts</p>
+          <p className="flex items-center gap-2"><Check className="h-4 w-4 text-[#3d776b]" /> Draft emails using your Aqzo profile</p>
+          <p className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-[#3d776b]" /> Review and send from the full Aqzo workspace</p>
+        </div>
+      </section>
     </main>
   );
 }
