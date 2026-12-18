@@ -45,24 +45,20 @@ export const useAuthStore = create(
       /**
        * Initiate Google OAuth login
        */
-      login: async () => {
+      login: async ({ silentFirst = true } = {}) => {
         set({ isLoading: true, error: null });
         try {
-          authAPI.googleLogin();
-          // googleLogin uses launchWebAuthFlow which is async via callback
-          // isLoading will be reset in the callback (on success or failure)
-          // But if the user closes the popup, we need a safety reset
-          setTimeout(() => {
-            // If still loading after 3 minutes, reset (user closed popup)
-            const state = useAuthStore.getState();
-            if (state.isLoading && !state.isAuthenticated) {
-              set({ isLoading: false });
-            }
-          }, 180000);
+          const response = await authAPI.googleLogin({ silentFirst });
+          const token = response.data?.access_token;
+          if (!token) throw new Error('Aqzo did not return a valid session.');
+          get().setToken(token);
+          await get().fetchUser();
         } catch (error) {
-          set({ error: error.message, isLoading: false });
+          set({ error: error.response?.data?.detail || error.message, isLoading: false });
         }
       },
+
+      loginWithGoogle: async () => get().login({ silentFirst: false }),
 
       /**
        * Logout user and clear all auth data
