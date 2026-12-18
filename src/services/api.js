@@ -48,7 +48,11 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !isAuthEndpoint) {
       // Properly logout and clear auth state to prevent redirect loop
       useAuthStore.getState().logout();
-      window.location.href = '/login';
+      if (window.chrome?.runtime?.id) {
+        window.location.hash = '#/login';
+      } else {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   }
@@ -62,78 +66,64 @@ export const authAPI = {
    * Initiate Google OAuth login flow
    * Redirects user to Google consent screen
    */
-  googleLogin: () => {
-    // Generate and store state for CSRF protection
-    const state = generateOAuthState();
-    localStorage.setItem('oauth_state', state);
+  googleLogin: ({ silentFirst = true } = {}) => {
+    if (!window.chrome?.identity) {
+      return Promise.reject(new Error('Open the Aqzo extension in Chrome to sign in.'));
+    }
 
-    // If running in a Chrome extension, use launchWebAuthFlow
-    if (window.chrome && chrome.identity) {
-      const redirectUri = getGoogleRedirectUri();
+    const redirectUri = getGoogleRedirectUri();
+
+    const launch = (prompt, allowInteractiveRetry) => new Promise((resolve, reject) => {
+      const state = generateOAuthState();
       const params = new URLSearchParams({
         client_id: GOOGLE_CLIENT_ID,
         redirect_uri: redirectUri,
         response_type: 'code',
         scope: 'openid email profile https://www.googleapis.com/auth/gmail.send',
-        state: state,
-        prompt: 'select_account'
+        state,
+        prompt,
+        access_type: 'offline',
+        include_granted_scopes: 'true',
       });
-
-      const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 
       chrome.identity.launchWebAuthFlow(
-        {
-          url: authUrl,
-          interactive: true
-        },
-        function (redirect_url) {
-          if (chrome.runtime.lastError || !redirect_url) {
-            console.error(chrome.runtime.lastError);
-            useAuthStore.getState().logout();
+        { url: `https://accounts.google.com/o/oauth2/v2/auth?${params}`, interactive: prompt !== 'none' },
+        (redirectUrl) => {
+          const runtimeError = chrome.runtime.lastError;
+          if (runtimeError || !redirectUrl) {
+            if (allowInteractiveRetry) {
+              launch('select_account', false).then(resolve).catch(reject);
+            } else {
+              reject(new Error(runtimeError?.message || 'Aqzo sign-in was cancelled.'));
+            }
             return;
           }
 
-          // Parse the redirect URL
-          const urlParams = new URLSearchParams(new URL(redirect_url).search);
-          const code = urlParams.get('code');
+          const urlParams = new URLSearchParams(new URL(redirectUrl).search);
           const returnedState = urlParams.get('state');
-
+          const oauthError = urlParams.get('error');
+          const code = urlParams.get('code');
           if (returnedState !== state) {
-            console.error('OAuth state mismatch in Chrome extension callback');
-            localStorage.removeItem('oauth_state');
-            useAuthStore.getState().logout();
+            reject(new Error('Aqzo sign-in could not be verified. Please try again.'));
+            return;
+          }
+          if (oauthError || !code) {
+            if (allowInteractiveRetry) {
+              launch('select_account', false).then(resolve).catch(reject);
+            } else {
+              reject(new Error('Aqzo sign-in was not completed.'));
+            }
             return;
           }
 
-          if (code) {
-            // Because the frontend router isn't handling this redirect directly,
-            // we manually call the token exchange here.
-            useAuthStore.setState({ isLoading: true });
-
-            authAPI.exchangeCodeForToken(code, returnedState, redirectUri).then(response => {
-              const { access_token } = response.data;
-              useAuthStore.getState().setToken(access_token);
-              localStorage.removeItem('oauth_state');
-              useAuthStore.getState().fetchUser();
-            }).catch(err => {
-              console.error('Failed to exchange code:', err);
-              useAuthStore.getState().logout();
-            });
-          }
-        }
+          authAPI.exchangeCodeForToken(code, returnedState, redirectUri).then(resolve).catch(reject);
+        },
       );
-    } else {
-      // Normal web context fallback
-      const redirectUri = getGoogleRedirectUri();
-      const params = new URLSearchParams({
-        client_id: GOOGLE_CLIENT_ID,
-        redirect_uri: redirectUri,
-        response_type: 'code',
-        scope: 'openid email profile https://www.googleapis.com/auth/gmail.send',
-        state: state,
-      });
-      window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
-    }
+    });
+
+    // Google reuses the account/session already used on aqzo.in when possible.
+    // A direct interactive mode is also available when no browser session exists.
+    return launch(silentFirst ? 'none' : 'select_account', silentFirst);
   },
 
   /**
