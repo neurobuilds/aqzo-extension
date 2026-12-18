@@ -1,10 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "NeuGPT",
+  "name": "Aqzo Outreach",
   "version": "1.0.0",
-  "description": "Scrape LinkedIn Jobs and Draft Emails",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuaNOS7/FC/T34G2B48piqdixcb5clGkarqv3vQtlHDAHjQQjEoRlQqwYtFUUrTLNxHJsUl/tqgLe8/lpT5hrooPG7F0E67omroVmquVfMWOA5vn4QA9t8x4hqZW1wJbcSvwvL+tRTjCgaD1TmKJOuVR1h5NbJnC7RIZ6KoBFvk1DI+EDZ2QdlJZbJmifNVUWVEys7qU65X0qiOEQxN0DBrjvhK0YDDzpSkpRn/W0vnrUf5uqOnF1Gj4MS3OCAfwIHqTrmwH4F6dWtMUO3j9JhlT5EwRWSo5NP67WBAiRY8NLaPELwcJA8e03NhQQ6dWfT3MVN91C8UMCPJwWtlAgCwIDAQAB",
+  "description": "Crawl LinkedIn hiring posts, preview matches, and prepare Aqzo outreach drafts.",
+  "icons": {
+    "16": "favicon-16x16.png",
+    "32": "favicon-32x32.png",
+    "192": "android-chrome-192x192.png",
+    "512": "android-chrome-512x512.png"
+  },
   "action": {
-    "default_title": "Open NeuGPT"
+    "default_title": "Open Aqzo Outreach"
   },
   "side_panel": {
     "default_path": "index.html"
@@ -32,6 +39,9 @@
   ],
   "host_permissions": [
     "*://*.linkedin.com/*",
+    "https://aqzo.in/*",
+    "https://www.aqzo.in/*",
+    "https://aqzo-api-eacsdndygkb6e5a9.centralindia-01.azurewebsites.net/*",
     "http://localhost:8000/*"
   ],
   "web_accessible_resources": [

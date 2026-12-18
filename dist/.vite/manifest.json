@@ -1,12 +1,12 @@
 {
   "../../../../@crx/manifest": {
-    "file": "assets/crx-manifest.js-ulUCqGfP.js",
+    "file": "assets/crx-manifest.js-CBx4EV7g.js",
     "name": "crx-manifest.js",
     "src": "../../../../@crx/manifest",
     "isEntry": true
   },
   "index.html": {
-    "file": "assets/index.html-QjrygrHY.js",
+    "file": "assets/index.html-D5ZairJf.js",
     "name": "index.html",
     "src": "index.html",
     "isEntry": true,
@@ -14,7 +14,7 @@
       "index.html"
     ],
     "css": [
-      "assets/index-EDSBf4d6.css"
+      "assets/index-BDuAdnkP.css"
     ]
   },
   "src/background.js": {
@@ -30,7 +30,7 @@
     "isEntry": true
   },
   "src/services/api.js": {
-    "file": "assets/api-BDmDOyL2.js",
+    "file": "assets/api-BtVM-fFi.js",
     "name": "api",
     "src": "src/services/api.js",
     "isDynamicEntry": true,
