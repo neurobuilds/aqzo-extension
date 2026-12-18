@@ -1,1 +1,0 @@
-import{r as e}from"./index.html-D5ZairJf.js";export{e as historyAPI};

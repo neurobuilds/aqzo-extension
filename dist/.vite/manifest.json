@@ -5,11 +5,22 @@
     "src": "../../../../@crx/manifest",
     "isEntry": true
   },
+  "_content.js-loader-CGZhdd5Z.js": {
+    "file": "assets/content.js-loader-CGZhdd5Z.js",
+    "src": "_content.js-loader-CGZhdd5Z.js"
+  },
+  "_emailUtils-C02L3caL.js": {
+    "file": "assets/emailUtils-C02L3caL.js",
+    "name": "emailUtils"
+  },
   "index.html": {
-    "file": "assets/index.html-D5ZairJf.js",
+    "file": "assets/index.html-CPS4D_ui.js",
     "name": "index.html",
     "src": "index.html",
     "isEntry": true,
+    "imports": [
+      "_emailUtils-C02L3caL.js"
+    ],
     "dynamicImports": [
       "index.html"
     ],
@@ -24,13 +35,16 @@
     "isEntry": true
   },
   "src/content.js": {
-    "file": "assets/content.js-Dr-j5B4M.js",
+    "file": "assets/content.js-CiFlLEuP.js",
     "name": "content.js",
     "src": "src/content.js",
-    "isEntry": true
+    "isEntry": true,
+    "imports": [
+      "_emailUtils-C02L3caL.js"
+    ]
   },
   "src/services/api.js": {
-    "file": "assets/api-BtVM-fFi.js",
+    "file": "assets/api-DpqCRrEk.js",
     "name": "api",
     "src": "src/services/api.js",
     "isDynamicEntry": true,
