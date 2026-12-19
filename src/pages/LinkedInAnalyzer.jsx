@@ -21,6 +21,7 @@ import {
 import LinkedInUploader from '../components/LinkedInUploader';
 import { authAPI, linkedinAPI } from '../services/api';
 import { useAuthStore, useAppStore } from '../stores/useStore';
+import { extractRoleFromPost } from '../roleUtils';
 
 const REQUIRED_COLUMNS = ['Author', 'Post Text', 'Post Link', 'Email', 'Date', 'Company'];
 const PROCESSING_STEPS = ['Reading CSV', 'Extracting key details', 'Drafting mails'];
@@ -351,7 +352,7 @@ export default function LinkedInAnalyzer() {
                 // Attach the current role to each newly scraped post so it can be identified later
                 const newPostsWithRole = response.data.map(p => ({
                   ...p,
-                  Role: role.trim(),
+                  Role: extractRoleFromPost(p, role),
                 }));
 
                 setScrapedData(prev => {
