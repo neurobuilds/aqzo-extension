@@ -221,6 +221,30 @@ export const linkedinAPI = {
     });
   },
 
+  ingestJobs: (posts = [], sourceQuery = '') => api.post('/jobs/ingest', {
+    jobs: posts.flatMap((post) => {
+      const links = Array.isArray(post?.['Job Links']) ? post['Job Links'] : [];
+      return links.map((link) => ({
+        application_url: link.url || link,
+        link_type: link.type || 'other',
+        link_text: link.label || '',
+        role: post.Role || '',
+        company: post.Company || '',
+        post_link: post['Post Link'] || '',
+        post_text: post['Post Text'] || '',
+        author: post.Author || '',
+        post_email: post.Email || '',
+        posted_at: post.Date || '',
+        source_query: sourceQuery,
+        context: { collected_by: 'aqzo-extension' },
+      }));
+    }),
+  }),
+
+  ingestManagedJobs: (jobs = [], sourceQuery = '') => api.post('/jobs/manage/ingest', {
+    jobs: jobs.map((job) => ({ ...job, source_query: sourceQuery, context: { collected_by: 'aqzo-admin-extension' } })),
+  }),
+
   /**
    * Preview email drafts logic
    */
