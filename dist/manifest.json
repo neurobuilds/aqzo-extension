@@ -23,7 +23,7 @@
   "content_scripts": [
     {
       "js": [
-        "assets/content.js-loader-CGZhdd5Z.js"
+        "assets/content.js-loader-C578B9Wy.js"
       ],
       "matches": [
         "*://*.linkedin.com/*"
@@ -51,7 +51,7 @@
       ],
       "resources": [
         "assets/emailUtils-C02L3caL.js",
-        "assets/content.js-CiFlLEuP.js"
+        "assets/content.js-ZeD9EJdr.js"
       ],
       "use_dynamic_url": false
     }
