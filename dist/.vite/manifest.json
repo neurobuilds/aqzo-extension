@@ -5,16 +5,16 @@
     "src": "../../../../@crx/manifest",
     "isEntry": true
   },
-  "_content.js-loader-CGZhdd5Z.js": {
-    "file": "assets/content.js-loader-CGZhdd5Z.js",
-    "src": "_content.js-loader-CGZhdd5Z.js"
+  "_content.js-loader-C578B9Wy.js": {
+    "file": "assets/content.js-loader-C578B9Wy.js",
+    "src": "_content.js-loader-C578B9Wy.js"
   },
   "_emailUtils-C02L3caL.js": {
     "file": "assets/emailUtils-C02L3caL.js",
     "name": "emailUtils"
   },
   "index.html": {
-    "file": "assets/index.html-CPS4D_ui.js",
+    "file": "assets/index.html-BomV1lYK.js",
     "name": "index.html",
     "src": "index.html",
     "isEntry": true,
@@ -25,7 +25,7 @@
       "index.html"
     ],
     "css": [
-      "assets/index-BDuAdnkP.css"
+      "assets/index-CI_V1052.css"
     ]
   },
   "src/background.js": {
@@ -35,7 +35,7 @@
     "isEntry": true
   },
   "src/content.js": {
-    "file": "assets/content.js-CiFlLEuP.js",
+    "file": "assets/content.js-ZeD9EJdr.js",
     "name": "content.js",
     "src": "src/content.js",
     "isEntry": true,
@@ -44,7 +44,7 @@
     ]
   },
   "src/services/api.js": {
-    "file": "assets/api-DpqCRrEk.js",
+    "file": "assets/api-BNgKmA8q.js",
     "name": "api",
     "src": "src/services/api.js",
     "isDynamicEntry": true,
