@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
+  Briefcase,
   Download,
   ExternalLink,
   FileText,
@@ -23,6 +24,7 @@ import {
 import { linkedinAPI } from '../services/api';
 import { useAuthStore, useThemeStore } from '../stores/useStore';
 import { extractEmailAddresses } from '../emailUtils';
+import { extractRoleFromPost } from '../roleUtils';
 
 const AQZO_URL = 'https://www.aqzo.in';
 
@@ -44,14 +46,13 @@ const cleanRole = (value) => String(value || '')
 
 const extractRole = (post, searchedRole = '') => {
   const requestedRole = cleanRole(searchedRole);
-  if (requestedRole) return requestedRole;
   const text = String(post?.['Post Text'] || post?.post_text || post?.text || '');
   for (const pattern of ROLE_PATTERNS) {
     const match = text.match(pattern);
     const roleValue = cleanRole(match?.[1]);
     if (roleValue && roleValue.length <= 80 && !/^(?:roles?|positions?|opportunities?|talent)$/i.test(roleValue)) return roleValue;
   }
-  return cleanRole(post?.Role || post?.role || post?.['Job Title'] || post?.job_title) || 'Role not detected';
+  return extractRoleFromPost(post, requestedRole);
 };
 
 const getRecruiterEmail = (post) => {
@@ -63,10 +64,12 @@ const getRecruiterEmail = (post) => {
 };
 
 const toCsvText = (posts) => {
-  const headers = ['Author', 'Post Text', 'Post Link', 'Email', 'Date', 'Company', 'Role'];
+  const headers = ['Author', 'Post Text', 'Post Link', 'Email', 'Date', 'Company', 'Role', 'Job Links'];
   const rows = posts.map((post) => headers.map((header) => {
     const rawValue = header === 'Email'
       ? extractEmailAddresses(post?.[header] || post?.email).join(', ')
+      : header === 'Job Links'
+        ? (Array.isArray(post?.[header]) ? post[header].map((item) => item.url || item).join(' | ') : post?.[header])
       : post?.[header];
     const value = String(rawValue || '').replace(/"/g, '""');
     return `"${value}"`;
@@ -87,21 +90,58 @@ const downloadCsv = (posts) => {
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 };
 
-const sendToActiveLinkedInTab = (message) => new Promise((resolve, reject) => {
+const reloadTabAndRetry = (tabId, message, resolve, reject) => {
+  let finished = false;
+  const cleanup = () => {
+    chrome.tabs.onUpdated.removeListener(listener);
+    window.clearTimeout(timeout);
+  };
+  const retry = () => {
+    if (finished) return;
+    finished = true;
+    cleanup();
+    window.setTimeout(() => sendToActiveLinkedInTab(message, { retried: true }).then(resolve).catch(reject), 350);
+  };
+  const listener = (updatedTabId, changeInfo) => {
+    if (updatedTabId === tabId && changeInfo.status === 'complete') retry();
+  };
+  const timeout = window.setTimeout(() => {
+    if (!finished) {
+      finished = true;
+      cleanup();
+      reject(new Error('LinkedIn did not finish loading. Please open the page and try again.'));
+    }
+  }, 12000);
+  chrome.tabs.onUpdated.addListener(listener);
+  chrome.tabs.reload(tabId, {}, () => {
+    if (chrome.runtime.lastError && !finished) {
+      finished = true;
+      cleanup();
+      reject(new Error('Could not reload LinkedIn. Please open the page and try again.'));
+    }
+  });
+};
+
+const sendToActiveLinkedInTab = (message, options = {}) => new Promise((resolve, reject) => {
   if (!window.chrome?.tabs) {
     reject(new Error('Chrome tab access is unavailable.'));
     return;
   }
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tab = tabs?.[0];
-    if (!tab?.id || !tab.url?.includes('linkedin.com')) {
+    if (!tab?.id || !tab.url?.includes('linkedin.com') || (options.jobsPage && !tab.url.includes('linkedin.com/jobs'))) {
       reject(new Error('Open a LinkedIn feed or search page before crawling.'));
       return;
     }
     chrome.tabs.sendMessage(tab.id, message, (response) => {
       const runtimeError = chrome.runtime.lastError;
       if (runtimeError) {
-        reject(new Error('Refresh the LinkedIn page, then try again.'));
+        const retryable = ['resetData', 'startScraping', 'resetJobData', 'startJobScraping'].includes(message.action);
+        if (retryable && !options.retried) {
+          reloadTabAndRetry(tab.id, message, resolve, reject);
+        } else {
+          reject(new Error('LinkedIn was reloaded and the crawl data is no longer available. Start the crawl again.'));
+        }
         return;
       }
       resolve(response);
@@ -125,7 +165,7 @@ function ActionButton({ children, icon: Icon, variant = 'primary', disabled, onC
 }
 
 export default function ExtensionHome() {
-  const { user, fetchUser, isAuthenticated, logout } = useAuthStore();
+  const { user, fetchUser, isAuthenticated, logout, isAdmin } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
   const [role, setRole] = useState('');
   const [scrollSpeed, setScrollSpeed] = useState(5);
@@ -139,15 +179,19 @@ export default function ExtensionHome() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [managedJobCrawling, setManagedJobCrawling] = useState(false);
+  const [managedJobs, setManagedJobs] = useState([]);
+  const [managedJobCount, setManagedJobCount] = useState(0);
 
   useEffect(() => {
-    if (isAuthenticated && !user) fetchUser();
+    if (isAuthenticated && (!user || !user.role)) fetchUser();
   }, [fetchUser, isAuthenticated, user]);
 
   useEffect(() => {
     if (!window.chrome?.runtime?.onMessage) return undefined;
     const listener = (message) => {
       if (message.action === 'updateCount') setLiveCount(message.count || 0);
+      if (message.action === 'updateJobCount') setManagedJobCount(message.count || 0);
     };
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
@@ -184,12 +228,23 @@ export default function ExtensionHome() {
       const nextPosts = (result?.data || []).map((post) => ({
         ...post,
         Email: extractEmailAddresses(post?.Email || post?.email).join(', '),
-        Role: role.trim(),
-      })).filter((post) => post.Email);
+        Role: extractRoleFromPost(post, role),
+      })).filter((post) => post.Email || (Array.isArray(post['Job Links']) && post['Job Links'].length));
       setPosts(nextPosts);
-      setLiveCount(nextPosts.length);
+      const emailPostCount = nextPosts.filter((post) => post.Email).length;
+      setLiveCount(emailPostCount);
       setIsCrawling(false);
-      setNotice(nextPosts.length ? `${nextPosts.length} posts are ready for preview.` : 'No posts were found. Try a LinkedIn page with visible hiring posts.');
+      setNotice(nextPosts.length ? `${emailPostCount} posts with emails are ready for preview.` : 'No posts were found. Try a LinkedIn page with visible hiring posts.');
+      if (nextPosts.length) {
+        try {
+          const jobResponse = await linkedinAPI.ingestJobs(nextPosts, role.trim());
+          const saved = Number(jobResponse.data?.created || 0) + Number(jobResponse.data?.updated || 0);
+          if (saved) setNotice(`${nextPosts.length} posts ready. ${saved} job link${saved === 1 ? '' : 's'} saved to Jobs.`);
+        } catch (jobError) {
+          // CSV preview/download remains available if the API is temporarily unavailable.
+          console.warn('[Aqzo] Could not sync job links:', jobError?.message || jobError);
+        }
+      }
       await sendToActiveLinkedInTab({ action: 'resetData' });
     } catch (crawlError) {
       setError(crawlError.message);
@@ -337,6 +392,52 @@ export default function ExtensionHome() {
     chrome.tabs.create({ url, active: true });
   };
 
+  const openLinkedInJobs = () => {
+    const query = role.trim() ? `?keywords=${encodeURIComponent(role.trim())}&f_TPR=r86400` : '?f_TPR=r86400';
+    chrome.tabs.create({ url: `https://www.linkedin.com/jobs/search/${query}`, active: true });
+  };
+
+  const startManagedJobCrawl = async () => {
+    if (!isAdmin()) return setError('Only Aqzo admins can use Manage Jobs.');
+    setError('');
+    setNotice('');
+    try {
+      await sendToActiveLinkedInTab({ action: 'resetJobData' }, { jobsPage: true });
+      await sendToActiveLinkedInTab({ action: 'startJobScraping', speed: scrollSpeed }, { jobsPage: true });
+      setManagedJobs([]);
+      setManagedJobCount(0);
+      setManagedJobCrawling(true);
+      setNotice('Crawling visible LinkedIn Jobs results. Stop when you have enough jobs.');
+    } catch (crawlError) {
+      setError(crawlError.message);
+    }
+  };
+
+  const stopManagedJobCrawl = async () => {
+    setBusy('managed-jobs');
+    setError('');
+    try {
+      await sendToActiveLinkedInTab({ action: 'stopJobScraping' }, { jobsPage: true });
+      const result = await sendToActiveLinkedInTab({ action: 'getJobScrapedData' }, { jobsPage: true });
+      const jobs = result?.data || [];
+      setManagedJobs(jobs);
+      setManagedJobCount(jobs.length);
+      setManagedJobCrawling(false);
+      if (jobs.length) {
+        const response = await linkedinAPI.ingestManagedJobs(jobs, role.trim());
+        setNotice(`${response.data?.created || 0} new jobs saved and ${response.data?.updated || 0} existing jobs updated.`);
+      } else {
+        setNotice('No LinkedIn Jobs cards were found. Scroll the Jobs results and try again.');
+      }
+      await sendToActiveLinkedInTab({ action: 'resetJobData' }, { jobsPage: true });
+    } catch (crawlError) {
+      setError(crawlError.response?.data?.detail || crawlError.message);
+      setManagedJobCrawling(false);
+    } finally {
+      setBusy('');
+    }
+  };
+
   return (
     <main className="min-h-screen bg-[#f4f6f9] px-4 py-4 text-[#172338] dark:bg-[#0c1522] dark:text-slate-100">
       <div className="mx-auto w-full max-w-xl space-y-4">
@@ -397,13 +498,24 @@ export default function ExtensionHome() {
           </div>
         </section>
 
+        {isAdmin() && (
+          <section className={`rounded-2xl border p-4 shadow-sm ${managedJobs.length || managedJobCrawling ? 'border-[#cbd8e4] bg-[#f7fafc] dark:border-[#40536a] dark:bg-[#142233]' : 'border-[#dfe6ef] bg-white dark:border-[#2a394b] dark:bg-[#121e2c]'}`}>
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-[#edf3f8] p-2.5 text-[#183b67] dark:bg-[#1a314a] dark:text-[#b9d8f6]"><Briefcase className="h-5 w-5" /></div>
+              <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#52769a] dark:text-[#9dc2e8]">Admin only</p><h2 className="font-semibold">Manage Jobs</h2><p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Crawl LinkedIn Jobs and save the job title, organization, link, posted time, and description to the Aqzo jobs catalogue.</p></div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2"><ActionButton icon={ExternalLink} variant="soft" onClick={openLinkedInJobs}>Open LinkedIn Jobs</ActionButton>{!managedJobCrawling ? <ActionButton icon={Play} onClick={startManagedJobCrawl}>Start job crawl</ActionButton> : <ActionButton icon={Square} variant="danger" disabled={busy === 'managed-jobs'} onClick={stopManagedJobCrawl}>{busy === 'managed-jobs' ? 'Saving jobs…' : 'Stop & save jobs'}</ActionButton>}<span className="text-xs font-medium text-slate-500 dark:text-slate-400">{managedJobCount} collected</span></div>
+            {managedJobs.length > 0 && <div className="mt-4 max-h-64 space-y-2 overflow-y-auto border-t border-[#dce5ed] pt-3 dark:border-[#34465c]">{managedJobs.map((job) => <div key={job.job_url} className="rounded-xl border border-[#dce5ed] bg-white px-3 py-2.5 dark:border-[#34465c] dark:bg-[#0f1a29]"><p className="text-sm font-semibold text-slate-900 dark:text-white">{job.job_title}</p><p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{job.organization_name || 'Organization unavailable'}{job.posted_time ? ` · ${job.posted_time}` : ''}</p><a href={job.job_url} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs font-semibold text-[#3974bd] hover:underline">{job.job_url}</a></div>)}</div>}
+          </section>
+        )}
+
         <section className={`rounded-2xl border p-4 shadow-sm ${posts.length ? 'border-[#bcd8d2] bg-[#f4fbf8] dark:border-[#315b53] dark:bg-[#102622]' : 'border-[#dfe6ef] bg-white dark:border-[#2a394b] dark:bg-[#121e2c]'}`}>
           <div className="flex items-start gap-3">
             <div className="rounded-xl bg-[#e4f2ee] p-2.5 text-[#3d776b] dark:bg-[#1c3b35] dark:text-[#9bd2c3]"><FileText className="h-5 w-5" /></div>
             <div className="min-w-0 flex-1">
               <h2 className="font-semibold">2. Preview matches</h2>
               <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Check the posts that will be used before any email is generated.</p>
-              {posts.length > 0 && <p className="mt-2 text-xs font-semibold text-[#3d776b] dark:text-[#9bd2c3]">{posts.length} crawled post{posts.length === 1 ? '' : 's'}</p>}
+              {posts.length > 0 && <p className="mt-2 text-xs font-semibold text-[#3d776b] dark:text-[#9bd2c3]">{posts.filter((post) => post.Email).length} post{posts.filter((post) => post.Email).length === 1 ? '' : 's'} with emails</p>}
             </div>
             <ActionButton icon={busy === 'preview' ? Loader2 : ChevronRight} disabled={!posts.length || Boolean(busy)} onClick={createPreview} variant="soft">{busy === 'preview' ? 'Preparing…' : 'Preview'}</ActionButton>
           </div>
@@ -424,7 +536,7 @@ export default function ExtensionHome() {
                     <article key={`${identityKey(item)}-${index}`} className={`rounded-xl border px-3 py-2.5 ${isRejected ? 'border-rose-200 bg-rose-50/70 dark:border-rose-500/30 dark:bg-rose-500/10' : 'border-[#dcebe6] bg-white dark:border-[#315b53] dark:bg-[#142f2a]'}`}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{extractRole(item, role)}</p>
+                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{extractRoleFromPost(item, role)}</p>
                           <p className="mt-1 break-all text-xs text-slate-600 dark:text-slate-300">{getRecruiterEmail(item)}</p>
                           {isRejected && <p className="mt-1 text-xs font-medium text-rose-700 dark:text-rose-200">{item.excluded_reason || 'Rejected by the active filters.'}</p>}
                         </div>
