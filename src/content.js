@@ -7,6 +7,11 @@ let domObserver = null;
 let scrollSpeed = 5;
 let collectedPosts = [];
 let collectedPostIds = new Set();
+let isJobScraping = false;
+let jobScrollInterval = null;
+let jobDomObserver = null;
+let collectedJobs = [];
+let collectedJobIds = new Set();
 
 function sendExtensionMessage(message) {
     try {
@@ -45,6 +50,167 @@ function extractUrn(postElement) {
     let hash = 0;
     for (let i = 0; i < snip.length; i++) hash = ((hash << 5) - hash) + snip.charCodeAt(i);
     return 'hash_' + (hash >>> 0); // unsigned 32-bit
+}
+
+// Collect visible external links from the post itself. LinkedIn often renders
+// the actual application URL as an anchor and sometimes leaves it as plain
+// text, so we inspect both forms. No navigation is performed here.
+function normalizeExternalUrl(value) {
+    let raw = String(value || '').trim().replace(/^[<\[("']+|[>\])}"',.;:!?]+$/g, '');
+    if (!raw) return '';
+    if (raw.startsWith('//')) raw = `https:${raw}`;
+    if (raw.startsWith('www.')) raw = `https://${raw}`;
+    try {
+        const parsed = new URL(raw, window.location.href);
+        if (!['http:', 'https:'].includes(parsed.protocol)) return '';
+        const host = parsed.hostname.toLowerCase();
+        if (!host) return '';
+        if (host === 'linkedin.com' || host.endsWith('.linkedin.com')) {
+            // LinkedIn uses several redirect endpoints, including
+            // /redir/redirect and /safety/go. Always unwrap the destination
+            // before rejecting LinkedIn as a non-application host.
+            if (/\/redir\/|\/safety\/go|\/redirect/.test(parsed.pathname)) {
+                for (const key of ['url', 'target', 'redirect', 'u']) {
+                    const wrapped = parsed.searchParams.get(key);
+                    if (wrapped) return normalizeExternalUrl(wrapped);
+                }
+            }
+            return '';
+        }
+        [...parsed.searchParams.keys()].forEach((key) => {
+            if (key.toLowerCase().startsWith('utm_') || ['fbclid', 'gclid', 'trk', 'li_fat_id'].includes(key.toLowerCase())) parsed.searchParams.delete(key);
+        });
+        parsed.hash = '';
+        if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\/$/, '');
+        return parsed.toString();
+    } catch {
+        return '';
+    }
+}
+
+function classifyJobLink(url, label = '') {
+    const value = `${url} ${label}`.toLowerCase();
+    if (/apply|application|job-?apply|greenhouse|lever\.co|workday|ashby|smartrecruiters|icims|jobvite|taleo|myworkdayjobs/.test(value)) return 'application';
+    if (/career|jobs|vacanc|join-?us|open-?roles|opportunit/.test(value)) return 'careers';
+    if (/linkedin|indeed|naukri|wellfound|dice|monster|ziprecruiter/.test(value)) return 'job-board';
+    return 'other';
+}
+
+function extractJobLinks(postElement, postText) {
+    const links = new Map();
+    const add = (candidate, label = '') => {
+        const url = normalizeExternalUrl(candidate);
+        if (!url || links.has(url)) return;
+        links.set(url, { url, label: String(label || '').trim().slice(0, 500), type: classifyJobLink(url, label) });
+    };
+    postElement.querySelectorAll('a[href]').forEach((anchor) => add(anchor.href || anchor.getAttribute('href'), anchor.innerText || anchor.textContent || anchor.getAttribute('aria-label') || ''));
+    const plainUrls = String(postText || '').match(/(?:https?:\/\/|www\.)[^\s<]+/gi) || [];
+    plainUrls.forEach((url) => add(url));
+    return [...links.values()];
+}
+
+const JOB_CARD_SELECTORS = [
+    'li.jobs-search-results__list-item',
+    'div.jobs-search-results__list-item',
+    '.job-card-container',
+    '[data-occludable-job-id]',
+].join(', ');
+
+function normalizeLinkedInJobUrl(value) {
+    try {
+        const parsed = new URL(String(value || ''), window.location.href);
+        if (!parsed.hostname.toLowerCase().endsWith('linkedin.com') || !parsed.pathname.includes('/jobs/')) return '';
+        parsed.search = '';
+        parsed.hash = '';
+        return parsed.toString().replace(/\/$/, '');
+    } catch {
+        return '';
+    }
+}
+
+function extractManagedJob(card) {
+    try {
+        const titleElement = card.querySelector('.job-card-list__title, .job-card-container__link, a[data-control-name="job_card"]');
+        const jobAnchor = card.querySelector('a[href*="/jobs/view/"], a[href*="/jobs/collections/"]');
+        const title = (titleElement?.innerText || titleElement?.textContent || '').trim();
+        const linkedinJobUrl = normalizeLinkedInJobUrl(jobAnchor?.href || titleElement?.href);
+        const directApplyAnchor = [...card.querySelectorAll('a[href]')].find((anchor) => {
+            const label = `${anchor.innerText || ''} ${anchor.getAttribute('aria-label') || ''} ${anchor.getAttribute('href') || ''}`.toLowerCase();
+            return /apply|application|company site|employer site/.test(label);
+        });
+        const directApplicationUrl = directApplyAnchor ? normalizeExternalUrl(directApplyAnchor.href) : '';
+        const jobUrl = directApplicationUrl || linkedinJobUrl;
+        if (!title || !jobUrl) return null;
+
+        const organizationElement = card.querySelector('.job-card-container__company-name, .artdeco-entity-lockup__subtitle, a[href*="/company/"]');
+        const organizationName = (organizationElement?.innerText || organizationElement?.textContent || '').trim();
+        let organizationUrl = '';
+        const organizationAnchor = card.querySelector('a[href*="/company/"]');
+        if (organizationAnchor) {
+            try { organizationUrl = new URL(organizationAnchor.href, window.location.href).toString().replace(/\/$/, ''); } catch { /* ignore */ }
+        }
+        const timeElement = card.querySelector('time, .job-search-card__listdate, .job-card-container__footer-item, .jobs-search-results-list__footer');
+        const postedTime = (timeElement?.innerText || timeElement?.textContent || '').trim() || 'Last 24 hours';
+        const descriptionElement = card.querySelector('.job-card-container__description, .jobs-description__content, .jobs-box__html-content, [data-testid="job-card-description"]');
+        const description = (descriptionElement?.innerText || descriptionElement?.textContent || card.innerText || '').trim().slice(0, 30000);
+        const jobId = card.getAttribute('data-occludable-job-id') || linkedinJobUrl || jobUrl;
+        return { job_url: jobUrl, job_title: title, organization_name: organizationName, organization_url: organizationUrl, posted_time: postedTime, description, job_id: jobId, context: { linkedin_job_url: linkedinJobUrl } };
+    } catch (error) {
+        console.warn('[Aqzo] Could not parse LinkedIn job card:', error);
+        return null;
+    }
+}
+
+function tryAddManagedJob(card) {
+    const job = extractManagedJob(card);
+    if (!job || collectedJobIds.has(job.job_id)) return;
+    collectedJobIds.add(job.job_id);
+    collectedJobs.push(job);
+    sendExtensionMessage({ action: 'updateJobCount', count: collectedJobs.length });
+}
+
+function scrapeVisibleManagedJobs() {
+    document.querySelectorAll(JOB_CARD_SELECTORS).forEach(tryAddManagedJob);
+}
+
+function startManagedJobObserver() {
+    if (jobDomObserver) return;
+    const root = document.querySelector('.jobs-search-results-list, .scaffold-layout__list, main') || document.body;
+    jobDomObserver = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => mutation.addedNodes.forEach((node) => {
+            if (node.nodeType !== 1) return;
+            if (node.matches?.(JOB_CARD_SELECTORS)) tryAddManagedJob(node);
+            node.querySelectorAll?.(JOB_CARD_SELECTORS).forEach(tryAddManagedJob);
+        }));
+    });
+    jobDomObserver.observe(root, { childList: true, subtree: true });
+}
+
+function startManagedJobScraping() {
+    isJobScraping = true;
+    scrapeVisibleManagedJobs();
+    startManagedJobObserver();
+    if (jobScrollInterval) clearInterval(jobScrollInterval);
+    jobScrollInterval = setInterval(() => {
+        scrapeVisibleManagedJobs();
+        const container = document.querySelector('.jobs-search-results-list, .scaffold-layout__list') || document.scrollingElement;
+        container?.scrollBy?.(0, scrollSpeed * 3);
+    }, 350);
+}
+
+function stopManagedJobScraping() {
+    isJobScraping = false;
+    jobDomObserver?.disconnect();
+    jobDomObserver = null;
+    if (jobScrollInterval) clearInterval(jobScrollInterval);
+    jobScrollInterval = null;
+    scrapeVisibleManagedJobs();
+}
+
+function resetManagedJobData() {
+    stopManagedJobScraping();
+    collectedJobs = [];
+    collectedJobIds.clear();
 }
 
 // ─── Expand "See more" buttons to get full text ───────────────────────────────
@@ -181,9 +347,11 @@ function extractPostData(postElement, urn) {
         // 3. Email — scan full text (incl. hidden content)
         const emails = extractEmailAddresses(postText);
         const postEmail = emails.length ? emails.join(', ') : 'N/A';
+        const jobLinks = extractJobLinks(postElement, postText);
 
-        // Only keep posts that have a valid email
-        if (postEmail === 'N/A') return null;
+        // Keep a post when it has either a recruiter email or a direct external
+        // link. Jobs are useful even when the hiring post has no email address.
+        if (postEmail === 'N/A' && !jobLinks.length) return null;
 
         // Also skip if we couldn't identify author or text
         if (author === 'Unknown' || !postText) return null;
@@ -194,7 +362,7 @@ function extractPostData(postElement, urn) {
             : 'N/A';
 
         // 5. Date
-        let dateTime = 'Unknown';
+        let dateTime = 'Last 24 hours';
         const timeEl = postElement.querySelector(
             'a.app-aware-link > time, span.update-components-actor__sub-description, .feed-shared-actor__sub-description'
         );
@@ -209,7 +377,7 @@ function extractPostData(postElement, urn) {
                 }
             }
         }
-        dateTime = dateTime.split('\n')[0].trim();
+        dateTime = dateTime.split('\n')[0].trim() || 'Last 24 hours';
 
         // 6. Company / tagline
         let company = '';
@@ -227,7 +395,7 @@ function extractPostData(postElement, urn) {
         }
         if (company) company = company.split('\n')[0].trim();
 
-        return { author, postText, postLink, postEmail, dateTime, company };
+        return { author, postText, postLink, postEmail, dateTime, company, jobLinks };
 
     } catch (err) {
         console.error('[NeuGPT] Error parsing post:', err);
@@ -255,11 +423,12 @@ function tryAddPost(postElement) {
         Date: postData.dateTime,
         Company: postData.company,
         Role: '',
+        'Job Links': postData.jobLinks || [],
     });
 
     sendExtensionMessage({
         action: 'updateCount',
-        count: collectedPosts.length,
+        count: collectedPosts.filter((post) => post.Email && post.Email !== 'N/A').length,
     });
 }
 
@@ -392,6 +561,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     } else if (request.action === 'SCRAPE_LINKEDIN_POSTS') {
         scrapeVisiblePosts();
         sendResponse({ success: true, data: collectedPosts });
+    } else if (request.action === 'startJobScraping') {
+        if (!isJobScraping) {
+            if (request.hasOwnProperty('speed')) scrollSpeed = parseInt(request.speed) || 5;
+            startManagedJobScraping();
+        }
+        sendResponse({ success: true });
+    } else if (request.action === 'stopJobScraping') {
+        stopManagedJobScraping();
+        sendResponse({ success: true });
+    } else if (request.action === 'getJobScrapedData') {
+        scrapeVisibleManagedJobs();
+        sendResponse({ success: true, data: collectedJobs });
+    } else if (request.action === 'resetJobData') {
+        resetManagedJobData();
+        sendResponse({ success: true });
     }
 
     return true; // keep message channel open for async responses
