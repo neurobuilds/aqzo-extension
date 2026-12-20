@@ -1,0 +1,1 @@
+import{r as e}from"./index.html-COYBTq-C.js";export{e as historyAPI};
