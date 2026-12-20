@@ -429,6 +429,10 @@ function tryAddPost(postElement) {
     sendExtensionMessage({
         action: 'updateCount',
         count: collectedPosts.filter((post) => post.Email && post.Email !== 'N/A').length,
+        // Keep the extension panel synchronized with the scraper buffer. The
+        // count alone is not enough when the final stop/get message races with
+        // LinkedIn's virtualized DOM.
+        data: collectedPosts,
     });
 }
 
