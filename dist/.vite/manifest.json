@@ -5,16 +5,16 @@
     "src": "../../../../@crx/manifest",
     "isEntry": true
   },
-  "_content.js-loader-C578B9Wy.js": {
-    "file": "assets/content.js-loader-C578B9Wy.js",
-    "src": "_content.js-loader-C578B9Wy.js"
+  "_content.js-loader-B2EdrKvP.js": {
+    "file": "assets/content.js-loader-B2EdrKvP.js",
+    "src": "_content.js-loader-B2EdrKvP.js"
   },
   "_emailUtils-C02L3caL.js": {
     "file": "assets/emailUtils-C02L3caL.js",
     "name": "emailUtils"
   },
   "index.html": {
-    "file": "assets/index.html-BomV1lYK.js",
+    "file": "assets/index.html-COYBTq-C.js",
     "name": "index.html",
     "src": "index.html",
     "isEntry": true,
@@ -35,7 +35,7 @@
     "isEntry": true
   },
   "src/content.js": {
-    "file": "assets/content.js-ZeD9EJdr.js",
+    "file": "assets/content.js-CH2Kc4_m.js",
     "name": "content.js",
     "src": "src/content.js",
     "isEntry": true,
@@ -44,7 +44,7 @@
     ]
   },
   "src/services/api.js": {
-    "file": "assets/api-BNgKmA8q.js",
+    "file": "assets/api-BQIOoP6S.js",
     "name": "api",
     "src": "src/services/api.js",
     "isDynamicEntry": true,
