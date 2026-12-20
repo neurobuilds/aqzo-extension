@@ -248,6 +248,11 @@ export const linkedinAPI = {
     jobs: jobs.map((job) => ({ ...job, source_query: sourceQuery, context: { collected_by: 'aqzo-admin-extension' } })),
   }),
 
+  crawlCareerPage: (data) => api.post('/jobs/manage/crawl', data),
+  careerBatchJobs: (batchId) => api.get(`/jobs/manage/batches/${batchId}`),
+  deleteCareerJob: (jobId) => api.delete(`/jobs/manage/admin/${jobId}`),
+  submitCareerBatch: (batchId) => api.post(`/jobs/manage/batches/${batchId}/submit`),
+
   /**
    * Preview email drafts logic
    */
