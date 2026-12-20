@@ -277,15 +277,12 @@ export default function ExtensionHome() {
       setIsCrawling(false);
       setNotice(nextPosts.length ? `${nextPosts.length} new posts added. ${emailPostCount} total posts with emails are ready for preview.` : (posts.length ? 'No new posts were found. Your previous collection is still available.' : 'No posts were found. Try a LinkedIn page with visible hiring posts.'));
       if (nextPosts.length) {
-        try {
-          const jobResponse = await linkedinAPI.ingestJobs(nextPosts, role.trim());
-          const saved = Number(jobResponse.data?.created || 0) + Number(jobResponse.data?.updated || 0);
-          // Keep the crawl status focused on collected posts. Job-link
-          // persistence is an admin-controlled catalogue setting.
-        } catch (jobError) {
-          // CSV preview/download remains available if the API is temporarily unavailable.
-          console.warn('[Aqzo] Could not sync job links:', jobError?.message || jobError);
-        }
+        // Job-link persistence is intentionally fire-and-forget. Preview must
+        // become available as soon as posts are collected; the admin catalogue
+        // sync must never hold the crawl UI or preview behind a network call.
+        linkedinAPI.ingestJobs(nextPosts, role.trim()).catch((jobError) => {
+          console.warn('[Aqzo] Background job-link sync failed:', jobError?.message || jobError);
+        });
       }
       await sendToActiveLinkedInTab({ action: 'resetData' });
     } catch (crawlError) {
