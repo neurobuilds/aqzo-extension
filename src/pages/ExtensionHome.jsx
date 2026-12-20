@@ -29,8 +29,29 @@ import { extractRoleFromPost } from '../roleUtils';
 const AQZO_URL = 'https://www.aqzo.in';
 
 const identityKey = (post) => {
-  const value = post?.['Post Link'] || post?.post_link || post?.Email || post?.email || post?.['Post Text'] || '';
-  return String(value).trim().toLowerCase();
+  const link = String(post?.['Post Link'] || post?.post_link || '').trim().toLowerCase();
+  if (link && !['n/a', 'na', 'unknown', '-'].includes(link)) return `link:${link}`;
+
+  const email = String(post?.Email || post?.email || '').trim().toLowerCase();
+  const text = String(post?.['Post Text'] || post?.post_text || post?.text || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  const author = String(post?.Author || post?.author || '').trim().toLowerCase();
+  const date = String(post?.Date || post?.date || '').trim().toLowerCase();
+  return `content:${email}|${author}|${date}|${text}`;
+};
+
+const mergePosts = (existing = [], incoming = []) => {
+  const merged = [];
+  const seen = new Set();
+  [...existing, ...incoming].forEach((post) => {
+    const key = identityKey(post);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    merged.push(post);
+  });
+  return merged;
 };
 
 const ROLE_PATTERNS = [
@@ -61,6 +82,20 @@ const getRecruiterEmail = (post) => {
   if (structuredEmails.length) return structuredEmails.join(', ');
   const text = String(post?.['Post Text'] || post?.post_text || post?.text || '');
   return extractEmailAddresses(text).join(', ') || 'Recruiter email not found';
+};
+
+const hasRecruiterEmail = (post) => extractEmailAddresses(post?.Email || post?.email).length > 0;
+
+const normalizeCollectedPost = (post, searchedRole = '') => {
+  const emails = [
+    ...extractEmailAddresses(post?.Email || post?.email),
+    ...extractEmailAddresses(post?.['Post Text'] || post?.post_text || post?.text),
+  ];
+  return {
+    ...post,
+    Email: [...new Set(emails)].join(', '),
+    Role: extractRole(post, searchedRole),
+  };
 };
 
 const toCsvText = (posts) => {
@@ -190,12 +225,20 @@ export default function ExtensionHome() {
   useEffect(() => {
     if (!window.chrome?.runtime?.onMessage) return undefined;
     const listener = (message) => {
-      if (message.action === 'updateCount') setLiveCount(message.count || 0);
+      if (message.action === 'updateCount') {
+        setLiveCount(message.count || 0);
+        if (Array.isArray(message.data) && message.data.length) {
+          setPosts((current) => mergePosts(
+            current,
+            message.data.map((post) => normalizeCollectedPost(post, role)),
+          ));
+        }
+      }
       if (message.action === 'updateJobCount') setManagedJobCount(message.count || 0);
     };
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
-  }, []);
+  }, [role]);
 
   const acceptedItems = useMemo(() => preview?.eligible_mails || [], [preview]);
   const rejectedItems = useMemo(() => preview?.excluded_posts || [], [preview]);
@@ -203,7 +246,6 @@ export default function ExtensionHome() {
   const startCrawl = async () => {
     setError('');
     setNotice('');
-    setPosts([]);
     setPreview(null);
     setExcludedPreviewPostKeys([]);
     setPreviewTab('accepted');
@@ -213,7 +255,7 @@ export default function ExtensionHome() {
       await sendToActiveLinkedInTab({ action: 'startScraping', speed: scrollSpeed });
       setIsCrawling(true);
       setLiveCount(0);
-      setNotice('Crawling LinkedIn posts. Stop when you have enough results.');
+      setNotice(posts.length ? 'Crawling more posts. New results will be added to your existing collection.' : 'Crawling LinkedIn posts. Stop when you have enough results.');
     } catch (crawlError) {
       setError(crawlError.message);
     }
@@ -225,21 +267,21 @@ export default function ExtensionHome() {
     try {
       await sendToActiveLinkedInTab({ action: 'stopScraping' });
       const result = await sendToActiveLinkedInTab({ action: 'getScrapedData' });
-      const nextPosts = (result?.data || []).map((post) => ({
-        ...post,
-        Email: extractEmailAddresses(post?.Email || post?.email).join(', '),
-        Role: extractRoleFromPost(post, role),
-      })).filter((post) => post.Email || (Array.isArray(post['Job Links']) && post['Job Links'].length));
-      setPosts(nextPosts);
-      const emailPostCount = nextPosts.filter((post) => post.Email).length;
+      const finalSweep = await sendToActiveLinkedInTab({ action: 'SCRAPE_LINKEDIN_POSTS' });
+      const scrapedPosts = mergePosts(result?.data || [], finalSweep?.data || []);
+      const nextPosts = scrapedPosts.map((post) => normalizeCollectedPost(post, role));
+      const mergedPosts = mergePosts(posts, nextPosts);
+      setPosts(mergedPosts);
+      const emailPostCount = mergedPosts.filter(hasRecruiterEmail).length;
       setLiveCount(emailPostCount);
       setIsCrawling(false);
-      setNotice(nextPosts.length ? `${emailPostCount} posts with emails are ready for preview.` : 'No posts were found. Try a LinkedIn page with visible hiring posts.');
+      setNotice(nextPosts.length ? `${nextPosts.length} new posts added. ${emailPostCount} total posts with emails are ready for preview.` : (posts.length ? 'No new posts were found. Your previous collection is still available.' : 'No posts were found. Try a LinkedIn page with visible hiring posts.'));
       if (nextPosts.length) {
         try {
           const jobResponse = await linkedinAPI.ingestJobs(nextPosts, role.trim());
           const saved = Number(jobResponse.data?.created || 0) + Number(jobResponse.data?.updated || 0);
-          if (saved) setNotice(`${nextPosts.length} posts ready. ${saved} job link${saved === 1 ? '' : 's'} saved to Jobs.`);
+          // Keep the crawl status focused on collected posts. Job-link
+          // persistence is an admin-controlled catalogue setting.
         } catch (jobError) {
           // CSV preview/download remains available if the API is temporarily unavailable.
           console.warn('[Aqzo] Could not sync job links:', jobError?.message || jobError);
@@ -263,7 +305,6 @@ export default function ExtensionHome() {
         setError('Open a LinkedIn search page before refreshing activity.');
         return;
       }
-      setPosts([]);
       setPreview(null);
       setExcludedPreviewPostKeys([]);
       setPreviewTab('accepted');
@@ -294,19 +335,47 @@ export default function ExtensionHome() {
   };
 
   const createPreview = async () => {
-    if (!posts.length) return setError('Crawl LinkedIn first.');
+    let previewPosts = posts;
     setBusy('preview');
     setError('');
     setNotice('');
     try {
-      await linkedinAPI.analyzePosts(toCsvFile(posts));
-      const response = await linkedinAPI.previewDrafts({ experience_range: 'All' });
-      setPreview(response.data || {});
+      // The live counter comes from the content script, while `posts` is only
+      // committed after Stop & use posts. Let Preview finalize an active crawl
+      // so the button cannot stay disabled while collected posts are visible.
+      if (isCrawling) {
+        await sendToActiveLinkedInTab({ action: 'stopScraping' });
+        const result = await sendToActiveLinkedInTab({ action: 'getScrapedData' });
+        const finalSweep = await sendToActiveLinkedInTab({ action: 'SCRAPE_LINKEDIN_POSTS' });
+        const scrapedPosts = mergePosts(result?.data || [], finalSweep?.data || []);
+        const nextPosts = scrapedPosts.map((post) => normalizeCollectedPost(post, role));
+        previewPosts = mergePosts(posts, nextPosts);
+        setPosts(previewPosts);
+        setLiveCount(previewPosts.filter(hasRecruiterEmail).length);
+        setIsCrawling(false);
+        await sendToActiveLinkedInTab({ action: 'resetData' });
+      }
+      if (!previewPosts.length) {
+        setError('No collected posts are ready. Crawl LinkedIn first, then try Preview again.');
+        return;
+      }
+      const analysisResponse = await linkedinAPI.analyzePosts(toCsvFile(previewPosts));
+      const previewOptions = role.trim()
+        ? { experience_range: 'All', selected_roles: [role.trim()] }
+        : { experience_range: 'All' };
+      const response = await linkedinAPI.previewDrafts(previewOptions);
+      setPreview({
+        ...(response.data || {}),
+        job_links: response.data?.job_links || analysisResponse.data?.job_links || [],
+        job_sync: response.data?.job_sync || analysisResponse.data?.job_sync,
+        job_sync_error: response.data?.job_sync_error || analysisResponse.data?.job_sync_error,
+      });
       setPreviewTab('accepted');
       setExcludedPreviewPostKeys([]);
-      setNotice(`${response.data?.eligible_mails?.length || 0} posts are eligible for outreach.`);
+      setNotice(`${response.data?.eligible_mails?.length || 0} accepted, ${response.data?.excluded_posts?.length || 0} rejected after email and role checks.`);
     } catch (requestError) {
-      setError(requestError.response?.data?.detail || requestError.message || 'Could not prepare the preview.');
+      const status = requestError.response?.status ? ` (${requestError.response.status})` : '';
+      setError(`${requestError.response?.data?.detail || requestError.message || 'Could not prepare the preview.'}${status}`);
     } finally {
       setBusy('');
     }
@@ -320,12 +389,14 @@ export default function ExtensionHome() {
     try {
       const response = await linkedinAPI.generateDrafts({
         experience_range: 'All',
+        ...(role.trim() ? { selected_roles: [role.trim()] } : {}),
         excluded_post_keys: excludedPreviewPostKeys,
       });
       setDraftResult(response.data || {});
       setNotice('Drafts are ready. Review and send them from Aqzo.');
     } catch (requestError) {
-      setError(requestError.response?.data?.detail || requestError.message || 'Could not generate drafts.');
+      const status = requestError.response?.status ? ` (${requestError.response.status})` : '';
+      setError(`${requestError.response?.data?.detail || requestError.message || 'Could not generate drafts.'}${status}`);
     } finally {
       setBusy('');
     }
@@ -515,9 +586,9 @@ export default function ExtensionHome() {
             <div className="min-w-0 flex-1">
               <h2 className="font-semibold">2. Preview matches</h2>
               <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Check the posts that will be used before any email is generated.</p>
-              {posts.length > 0 && <p className="mt-2 text-xs font-semibold text-[#3d776b] dark:text-[#9bd2c3]">{posts.filter((post) => post.Email).length} post{posts.filter((post) => post.Email).length === 1 ? '' : 's'} with emails</p>}
+              {(posts.length > 0 || liveCount > 0) && <p className="mt-2 text-xs font-semibold text-[#3d776b] dark:text-[#9bd2c3]">{posts.filter(hasRecruiterEmail).length || liveCount} post{(posts.filter(hasRecruiterEmail).length || liveCount) === 1 ? '' : 's'} with emails</p>}
             </div>
-            <ActionButton icon={busy === 'preview' ? Loader2 : ChevronRight} disabled={!posts.length || Boolean(busy)} onClick={createPreview} variant="soft">{busy === 'preview' ? 'Preparing…' : 'Preview'}</ActionButton>
+              <ActionButton icon={busy === 'preview' ? Loader2 : ChevronRight} disabled={(!posts.length && liveCount === 0) || Boolean(busy)} onClick={createPreview} variant="soft">{busy === 'preview' ? 'Preparing…' : 'Preview'}</ActionButton>
           </div>
           {preview && (
             <div className="mt-4 space-y-3 border-t border-[#dcebe6] pt-4 dark:border-[#315b53]">
