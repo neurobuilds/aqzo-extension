@@ -14,7 +14,7 @@
     "name": "emailUtils"
   },
   "index.html": {
-    "file": "assets/index.html-C6FFHnLe.js",
+    "file": "assets/index.html-C-KlguCr.js",
     "name": "index.html",
     "src": "index.html",
     "isEntry": true,
@@ -25,7 +25,7 @@
       "index.html"
     ],
     "css": [
-      "assets/index-CI_V1052.css"
+      "assets/index-CWIr8VaF.css"
     ]
   },
   "src/background.js": {
@@ -44,7 +44,7 @@
     ]
   },
   "src/services/api.js": {
-    "file": "assets/api-CCspXDMl.js",
+    "file": "assets/api-DtHeJ8YY.js",
     "name": "api",
     "src": "src/services/api.js",
     "isDynamicEntry": true,
