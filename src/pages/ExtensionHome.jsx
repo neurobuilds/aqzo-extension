@@ -184,7 +184,7 @@ const sendToActiveLinkedInTab = (message, options = {}) => new Promise((resolve,
   });
 });
 
-function ActionButton({ children, icon: Icon, variant = 'primary', disabled, onClick }) {
+function ActionButton({ children, icon: Icon, variant = 'primary', disabled, onClick, type = 'button' }) {
   const styles = {
     primary: 'bg-[#183b67] text-white hover:bg-[#102e54] shadow-[0_10px_20px_-14px_rgba(24,59,103,.8)]',
     accent: 'bg-[#3d776b] text-white hover:bg-[#2f6157] shadow-[0_10px_20px_-14px_rgba(61,119,107,.8)]',
@@ -192,7 +192,7 @@ function ActionButton({ children, icon: Icon, variant = 'primary', disabled, onC
     danger: 'bg-rose-600 text-white hover:bg-rose-700',
   };
   return (
-    <button type="button" disabled={disabled} onClick={onClick} className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]}`}>
+    <button type={type} disabled={disabled} onClick={onClick} className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]}`}>
       {Icon && <Icon className={`h-4 w-4 ${Icon === Loader2 ? 'animate-spin' : ''}`} />}
       {children}
     </button>
@@ -217,6 +217,11 @@ export default function ExtensionHome() {
   const [managedJobCrawling, setManagedJobCrawling] = useState(false);
   const [managedJobs, setManagedJobs] = useState([]);
   const [managedJobCount, setManagedJobCount] = useState(0);
+  const [careerCompany, setCareerCompany] = useState('');
+  const [careerUrl, setCareerUrl] = useState('');
+  const [careerCrawling, setCareerCrawling] = useState(false);
+  const [careerBatch, setCareerBatch] = useState(null);
+  const [careerJobs, setCareerJobs] = useState([]);
 
   useEffect(() => {
     if (isAuthenticated && (!user || !user.role)) fetchUser();
@@ -506,6 +511,62 @@ export default function ExtensionHome() {
     }
   };
 
+  const crawlCompanyCareerPage = async (event) => {
+    event?.preventDefault();
+    if (!isAdmin()) return setError('Only Aqzo admins can crawl company career pages.');
+    if (!careerUrl.trim()) return setError('Enter a public career-page URL.');
+    setCareerCrawling(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await linkedinAPI.crawlCareerPage({
+        career_url: careerUrl.trim(),
+        company_name: careerCompany.trim(),
+      });
+      const batch = response.data || {};
+      const jobsResponse = batch.batch_id ? await linkedinAPI.careerBatchJobs(batch.batch_id) : null;
+      setCareerBatch(batch);
+      setCareerJobs(jobsResponse?.data?.jobs || []);
+      setCareerCompany('');
+      setCareerUrl('');
+      setNotice(`${batch.jobs_found || 0} jobs collected. Review them below, then send the batch for review.`);
+    } catch (crawlError) {
+      setError(crawlError.response?.data?.detail || crawlError.message || 'Could not crawl this career page.');
+    } finally {
+      setCareerCrawling(false);
+    }
+  };
+
+  const discardCareerJob = async (job) => {
+    if (!job?.id) return;
+    setBusy(`career-job-${job.id}`);
+    setError('');
+    try {
+      await linkedinAPI.deleteCareerJob(job.id);
+      setCareerJobs((current) => current.filter((item) => item.id !== job.id));
+      setCareerBatch((current) => current ? { ...current, jobs_found: Math.max(0, Number(current.jobs_found || 0) - 1) } : current);
+    } catch (deleteError) {
+      setError(deleteError.response?.data?.detail || deleteError.message || 'Could not remove this career job.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const sendCareerBatchForReview = async () => {
+    if (!careerBatch?.batch_id) return;
+    setBusy('career-submit');
+    setError('');
+    try {
+      await linkedinAPI.submitCareerBatch(careerBatch.batch_id);
+      setCareerBatch((current) => ({ ...current, status: 'pending' }));
+      setNotice('Career jobs sent for review. Open Aqzo Jobs to accept or reject this batch.');
+    } catch (submitError) {
+      setError(submitError.response?.data?.detail || submitError.message || 'Could not send this batch for review.');
+    } finally {
+      setBusy('');
+    }
+  };
+
   return (
     <main className="min-h-screen bg-[#f4f6f9] px-4 py-4 text-[#172338] dark:bg-[#0c1522] dark:text-slate-100">
       <div className="mx-auto w-full max-w-xl space-y-4">
@@ -565,6 +626,21 @@ export default function ExtensionHome() {
             {posts.length > 0 && <ActionButton icon={Trash2} variant="soft" onClick={discardCollectedPosts}>Discard</ActionButton>}
           </div>
         </section>
+
+        {isAdmin() && (
+          <section className={`rounded-2xl border p-4 shadow-sm ${careerBatch ? 'border-[#bcd8d2] bg-[#f4fbf8] dark:border-[#315b53] dark:bg-[#102622]' : 'border-[#dfe6ef] bg-white dark:border-[#2a394b] dark:bg-[#121e2c]'}`}>
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-[#edf3f8] p-2.5 text-[#183b67] dark:bg-[#1a314a] dark:text-[#b9d8f6]"><Globe2 className="h-5 w-5" /></div>
+              <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#52769a] dark:text-[#9dc2e8]">Admin only</p><h2 className="font-semibold">Company career page</h2><p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Enter a public careers URL and crawl it manually. Review the jobs here before sending the batch to Aqzo for approval.</p></div>
+            </div>
+            <form onSubmit={crawlCompanyCareerPage} className="mt-3 grid gap-2 sm:grid-cols-[.75fr_1.25fr_auto]">
+              <input value={careerCompany} onChange={(event) => setCareerCompany(event.target.value)} placeholder="Company name" className="min-h-10 rounded-xl border border-[#d9e2eb] bg-[#fbfcfd] px-3 text-sm outline-none focus:border-[#52769a] dark:border-[#34465c] dark:bg-[#0f1a29] dark:text-white" />
+              <input value={careerUrl} onChange={(event) => setCareerUrl(event.target.value)} placeholder="https://company.com/careers" type="url" required className="min-h-10 rounded-xl border border-[#d9e2eb] bg-[#fbfcfd] px-3 text-sm outline-none focus:border-[#52769a] dark:border-[#34465c] dark:bg-[#0f1a29] dark:text-white" />
+              <ActionButton icon={careerCrawling ? Loader2 : Play} disabled={careerCrawling} type="submit">{careerCrawling ? 'Crawling…' : 'Crawl career page'}</ActionButton>
+            </form>
+            {careerBatch && <div className="mt-3 rounded-xl border border-[#cfe5dd] bg-white p-3 dark:border-[#315b53] dark:bg-[#142f2a]"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-slate-900 dark:text-white">{careerJobs.length} jobs collected</p><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{careerBatch.status === 'pending' ? 'Sent for Aqzo admin review.' : 'Review the collected jobs, then send them for review.'}</p></div>{careerBatch.status !== 'pending' && <ActionButton icon={Send} disabled={busy === 'career-submit' || careerJobs.length === 0} onClick={sendCareerBatchForReview}>{busy === 'career-submit' ? 'Sending…' : 'Send for review'}</ActionButton>}</div>{careerJobs.length > 0 && <div className="mt-3 max-h-72 space-y-2 overflow-y-auto border-t border-[#dcebe6] pt-3 dark:border-[#315b53]">{careerJobs.map((job) => <article key={job.id || job.job_url} className="rounded-xl border border-[#dcebe6] bg-[#f8fcfa] px-3 py-2.5 dark:border-[#315b53] dark:bg-[#142f2a]"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-sm font-semibold text-slate-900 dark:text-white">{job.job_title || 'Open role'}</p><p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{job.organization_name || careerBatch.company_name || 'Organization unavailable'}{job.location ? ` · ${job.location}` : ''}</p><a href={job.job_url} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs font-semibold text-[#3974bd] hover:underline">{job.job_url}</a></div><button type="button" onClick={() => discardCareerJob(job)} disabled={busy === `career-job-${job.id}`} className="shrink-0 rounded-lg border border-rose-200 px-2 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-500/30 dark:text-rose-300"><Trash2 className="mr-1 inline h-3 w-3" />Remove</button></div></article>)}</div>}</div>}
+          </section>
+        )}
 
         {isAdmin() && (
           <section className={`rounded-2xl border p-4 shadow-sm ${managedJobs.length || managedJobCrawling ? 'border-[#cbd8e4] bg-[#f7fafc] dark:border-[#40536a] dark:bg-[#142233]' : 'border-[#dfe6ef] bg-white dark:border-[#2a394b] dark:bg-[#121e2c]'}`}>
