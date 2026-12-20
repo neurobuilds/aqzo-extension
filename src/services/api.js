@@ -217,7 +217,10 @@ export const linkedinAPI = {
     const formData = new FormData();
     formData.append('file', file);
     return api.post('/linkedin/analyze-posts', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+      headers: {
+        'Content-Type': 'multipart/form-data',
+        'X-Aqzo-Preview': 'true',
+      },
     });
   },
 
