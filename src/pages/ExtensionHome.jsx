@@ -210,6 +210,7 @@ export default function ExtensionHome() {
   const [previewTab, setPreviewTab] = useState('accepted');
   const [excludedPreviewPostKeys, setExcludedPreviewPostKeys] = useState([]);
   const [draftResult, setDraftResult] = useState(null);
+  const [experienceRange, setExperienceRange] = useState('All');
   const [liveCount, setLiveCount] = useState(0);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -363,8 +364,8 @@ export default function ExtensionHome() {
       }
       const analysisResponse = await linkedinAPI.analyzePosts(toCsvFile(previewPosts));
       const previewOptions = role.trim()
-        ? { experience_range: 'All', selected_roles: [role.trim()] }
-        : { experience_range: 'All' };
+        ? { experience_range: experienceRange, selected_roles: [role.trim()] }
+        : { experience_range: experienceRange };
       const response = await linkedinAPI.previewDrafts(previewOptions);
       setPreview({
         ...(response.data || {}),
@@ -390,7 +391,7 @@ export default function ExtensionHome() {
     setNotice('');
     try {
       const response = await linkedinAPI.generateDrafts({
-        experience_range: 'All',
+        experience_range: experienceRange,
         ...(role.trim() ? { selected_roles: [role.trim()] } : {}),
         excluded_post_keys: excludedPreviewPostKeys,
       });
@@ -531,7 +532,8 @@ export default function ExtensionHome() {
       setCareerUrl('');
       setNotice(`${batch.jobs_found || 0} jobs collected. Review them below, then send the batch for review.`);
     } catch (crawlError) {
-      setError(crawlError.response?.data?.detail || crawlError.message || 'Could not crawl this career page.');
+      const detail = crawlError.response?.data?.detail || crawlError.message || 'Could not crawl this career page.';
+      setError(crawlError.response?.status === 404 ? 'The deployed Aqzo backend does not have the career-page crawler yet. Redeploy the latest NeuGPT-backend, then reload the extension.' : detail);
     } finally {
       setCareerCrawling(false);
     }
@@ -590,7 +592,7 @@ export default function ExtensionHome() {
         </header>
 
         <section className="rounded-2xl border border-[#dfe6ef] bg-white p-4 shadow-sm dark:border-[#2a394b] dark:bg-[#121e2c]">
-          <div className="flex items-start gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
             <div className="rounded-xl bg-[#edf3f8] p-2.5 text-[#183b67] dark:bg-[#1a314a] dark:text-[#b9d8f6]"><ScanSearch className="h-5 w-5" /></div>
             <div>
               <h2 className="font-semibold">1. Crawl LinkedIn</h2>
@@ -658,7 +660,13 @@ export default function ExtensionHome() {
             <div className="rounded-xl bg-[#e4f2ee] p-2.5 text-[#3d776b] dark:bg-[#1c3b35] dark:text-[#9bd2c3]"><FileText className="h-5 w-5" /></div>
             <div className="min-w-0 flex-1">
               <h2 className="font-semibold">2. Preview matches</h2>
-              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Check the posts that will be used before any email is generated.</p>
+              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Choose the experience range, then review and remove posts before drafting.</p>
+              <label className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#d9e2eb] bg-white px-3 text-xs font-semibold text-slate-600 dark:border-[#34465c] dark:bg-[#0f1a29] dark:text-slate-300">
+                Experience range
+                <select value={experienceRange} onChange={(event) => setExperienceRange(event.target.value)} className="bg-transparent text-xs font-semibold text-[#183b67] outline-none dark:text-[#b9d8f6]" aria-label="Experience range">
+                  <option value="All">All experience</option><option value="1-3">1-3 years</option><option value="3-5">3-5 years</option><option value="5-8">5-8 years</option><option value="8+">8+ years</option><option value="below 5">Below 5 years</option><option value="below 10">Below 10 years</option>
+                </select>
+              </label>
               {(posts.length > 0 || liveCount > 0) && <p className="mt-2 text-xs font-semibold text-[#3d776b] dark:text-[#9bd2c3]">{posts.filter(hasRecruiterEmail).length || liveCount} post{(posts.filter(hasRecruiterEmail).length || liveCount) === 1 ? '' : 's'} with emails</p>}
             </div>
               <ActionButton icon={busy === 'preview' ? Loader2 : ChevronRight} disabled={(!posts.length && liveCount === 0) || Boolean(busy)} onClick={createPreview} variant="soft">{busy === 'preview' ? 'Preparing…' : 'Preview'}</ActionButton>
