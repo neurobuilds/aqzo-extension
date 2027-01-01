@@ -1,6 +1,6 @@
 {
   "../../../../@crx/manifest": {
-    "file": "assets/crx-manifest.js-CBx4EV7g.js",
+    "file": "assets/crx-manifest.js-DS6_3w3j.js",
     "name": "crx-manifest.js",
     "src": "../../../../@crx/manifest",
     "isEntry": true
@@ -14,7 +14,7 @@
     "name": "emailUtils"
   },
   "index.html": {
-    "file": "assets/index.html-BT99kpAj.js",
+    "file": "assets/index.html-CLXPj_at.js",
     "name": "index.html",
     "src": "index.html",
     "isEntry": true,
@@ -44,7 +44,7 @@
     ]
   },
   "src/services/api.js": {
-    "file": "assets/api-Cumq0pvw.js",
+    "file": "assets/api-Cd1J0iwc.js",
     "name": "api",
     "src": "src/services/api.js",
     "isDynamicEntry": true,

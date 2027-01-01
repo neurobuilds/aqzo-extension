@@ -13,7 +13,11 @@ Profile, recruiter contacts, subscriptions, history, and detailed draft manageme
 
 ## Development
 
-Set `VITE_API_URL` to the deployed Aqzo API in `.env`, then run:
+Set `VITE_API_URL` to the deployed Aqzo Lambda URL in `.env`, then run:
+
+```text
+https://id7n5pdj467pxh3ae7qkhfpfvy0tjroi.lambda-url.ap-south-1.on.aws
+```
 
 ```bash
 npm run dev

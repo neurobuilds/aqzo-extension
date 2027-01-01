@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { useAuthStore } from '../stores/useStore';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const API_URL = import.meta.env.VITE_API_URL || 'https://id7n5pdj467pxh3ae7qkhfpfvy0tjroi.lambda-url.ap-south-1.on.aws';
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '1063373789837-uhmjai4ipe0adekn2166ggj0tgfsbbbl.apps.googleusercontent.com';
 
 const api = axios.create({

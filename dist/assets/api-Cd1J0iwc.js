@@ -1,0 +1,1 @@
+import{r as e}from"./index.html-CLXPj_at.js";export{e as historyAPI};
